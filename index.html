@@ -32,14 +32,18 @@ body{background:#1a1033;overflow:hidden;width:100vw;height:100dvh;font-family:'J
 #teplota{font-size:48px}
 #kal{margin-top:8px;color:#ffd23f}
 #kal div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#hudba{position:absolute;left:162px;bottom:12px;width:520px;display:flex;align-items:center;justify-content:center;gap:14px;background:#1a1033;padding:8px 10px;font-size:21px;white-space:nowrap;text-shadow:none}
+#hudba{position:absolute;left:162px;bottom:12px;width:520px;display:flex;align-items:center;justify-content:center;gap:10px;background:#1a1033;padding:8px 10px;font-size:21px;white-space:nowrap;text-shadow:none}
 button{font:inherit;color:inherit;background:none;border:0}
-#nastavit{text-decoration:underline;cursor:pointer}
+#nastavit,#spot{text-decoration:underline;cursor:pointer;font-size:21px;margin-left:10px}
 #lista{background:#1a1033;border-top:6px solid #c8501e;padding:9px 0;white-space:nowrap;overflow:hidden;font-size:25px}
 #text{display:inline-block;padding-left:12px}
 #text span{margin-right:40px}
 #text i{display:inline-block;width:14px;height:14px;margin:0 6px;border:2px solid #fff}
 @media (prefers-reduced-motion:reduce){.v,.list,#text{animation:none!important}#text{padding-left:12px}}
+#obal[hidden]{display:none}
+#info{flex:1;min-width:0}#skladba{overflow:hidden;text-overflow:ellipsis}
+#drah{height:8px;background:#4b3f72;margin-top:6px}#prubeh{height:100%;width:0;background:#8cff66}
+#prev,#play,#next{width:48px;height:44px;flex:none;background:#fff;color:#1a1033;cursor:pointer;font-size:20px}#play{background:#ffd23f}
 </style>
 </head>
 <body>
@@ -52,8 +56,9 @@ button{font:inherit;color:inherit;background:none;border:0}
   <svg id="blesk" width="48" height="164" viewBox="120 11 16 41" aria-hidden="true"><path d="M134 12L126 30H134L122 52" fill="none" stroke="#ffe98a" stroke-width="2"/></svg>
   <div id="zablesk" class="v"></div>
   <div id="l"><h1 id="cas">--:--</h1><p id="datum"></p><p id="odpocet"></p></div>
-  <div id="p"><p id="teplota">– °C</p><p>Říčany</p><p id="sp"></p><div id="kal"></div></div>
-  <div id="hudba">Hudba zatím není připojená <button id="nastavit">Připojit data</button></div>
+  <div id="p"><p id="teplota">– °C</p><p>Říčany</p><p id="sp"></p><div id="kal"></div><button id="nastavit">Připojit data</button> <button id="spot">Spotify</button></div>
+  <div id="hudba"><img id="obal" alt="" width="48" height="48" hidden><div id="info"><div id="skladba">Spotify nepřipojeno</div><div id="drah"><div id="prubeh"></div></div></div>
+  <button id="prev" aria-label="Předchozí">|◀</button><button id="play" aria-label="Přehrát nebo pozastavit">▶</button><button id="next" aria-label="Další">▶|</button></div>
  </div>
  <div id="lista"><div id="text">Klepni na „Připojit data“ a uvidíš skóre a zprávy.</div></div>
 </div>
@@ -116,6 +121,32 @@ function zapas(t){
   if(m)s.append(m[1],dres(m[2]),m[2]+m[3]+m[4],dres(m[4]),m[5]);else s.textContent=t;
   return s;
 }
+const LIGY=[["Fotbal","soccer/eng.1"],["Liga mistrů","soccer/uefa.champions"],["NHL","hockey/nhl"],["NBA","basketball/nba"],["NFL","football/nfl"]];
+let skore=[],zpravy=[];
+function lista(){
+  const vse=[...skore.map(zapas),...zpravy.map(t=>prvek("span","♦ "+t))];
+  if(!vse.length)return;
+  const t=$("text");t.replaceChildren(...vse);
+  t.getAnimations().forEach(a=>a.cancel());
+  if(matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+  t.style.paddingLeft="844px";
+  const w=t.scrollWidth;
+  t.animate([{transform:"translateX(0)"},{transform:`translateX(-${w}px)`}],{duration:w/70*1000,iterations:Infinity});
+}
+async function sport(){
+  const ligy=await Promise.all(LIGY.map(async([nazev,cesta])=>{
+    try{
+      const r=await fetch(`https://site.api.espn.com/apis/site/v2/sports/${cesta}/scoreboard`);
+      if(!r.ok)throw new Error(r.status);
+      return (await r.json()).events.slice(0,3).map(z=>{
+        const c=z.competitions[0].competitors,A=c[0].team.abbreviation,B=c[1].team.abbreviation;
+        if(z.status.type.state==="pre")return `${nazev}: ${A} – ${B} (${new Date(z.date).toLocaleString("cs-CZ",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"})})`;
+        return `${nazev}: ${A} ${c[0].score} : ${c[1].score} ${B} (${z.status.type.shortDetail})`;
+      });
+    }catch(e){return [`${nazev}: nenačteno (${e.message})`]}
+  }));
+  skore=ligy.flat();lista();
+}
 async function data(){
   const url=cti("url");if(!url)return;
   try{
@@ -124,16 +155,8 @@ async function data(){
     $("nastavit").textContent="Nastavení";
     $("sp").textContent=d.sp?`S&P ${Math.round(d.sp.cena)} ${d.sp.zmena>=0?"▲":"▼"} ${Math.abs(d.sp.zmena)} %`:"";
     $("kal").replaceChildren(...d.kalendar.slice(0,3).map(t=>prvek("div",t)));
-    const vse=[...d.sport.map(zapas),...d.zpravy.map(t=>prvek("span","♦ "+t))];
-    if(vse.length){
-      const t=$("text");t.replaceChildren(...vse);
-      t.getAnimations().forEach(a=>a.cancel());
-      t.style.paddingLeft="844px";
-      const w=t.scrollWidth;
-      if(!matchMedia("(prefers-reduced-motion:reduce)").matches)
-        t.animate([{transform:"translateX(0)"},{transform:`translateX(-${w}px)`}],{duration:w/70*1000,iterations:Infinity});
-    }
-  }catch{$("text").textContent="Data se nenačetla, zkontroluj adresu a klíč."}
+    zpravy=d.zpravy;lista();
+  }catch{zpravy=["Zprávy a kalendář se nenačetly, zkontroluj adresu a klíč."];lista()}
 }
 $("nastavit").onclick=()=>{
   const u=prompt("Adresa skriptu (končí /exec)",cti("url")||""),k=u&&prompt("Tvůj klíč");
@@ -141,7 +164,71 @@ $("nastavit").onclick=()=>{
 };
 async function neusinat(){try{await navigator.wakeLock.request("screen")}catch{}}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){neusinat();pocasi();data()}});
-hodiny();pocasi();data();neusinat();
+
+// Spotify (přihlášení PKCE, bez tajného klíče)
+const ZPET=location.origin+location.pathname;
+const uloz=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+let hraje=false;
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+async function prihlasit(){
+  const id=prompt("Spotify Client ID",cti("sp_id")||"");if(!id)return;
+  const ov=b64(crypto.getRandomValues(new Uint8Array(48)));
+  uloz("sp_id",id.trim());uloz("sp_ov",ov);
+  const ch=b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ov)));
+  location.href="https://accounts.spotify.com/authorize?"+new URLSearchParams({client_id:id.trim(),response_type:"code",redirect_uri:ZPET,scope:"user-read-playback-state user-modify-playback-state",code_challenge_method:"S256",code_challenge:ch});
+}
+async function token(par){
+  const r=await fetch("https://accounts.spotify.com/api/token",{method:"POST",body:new URLSearchParams({client_id:cti("sp_id"),...par})});
+  if(!r.ok)throw new Error("přihlášení "+r.status);
+  const t=await r.json();
+  uloz("sp_at",t.access_token);uloz("sp_do",Date.now()+(t.expires_in-60)*1000);
+  if(t.refresh_token)uloz("sp_rt",t.refresh_token);
+}
+async function api(cesta,method="GET",body){
+  if(Date.now()>+cti("sp_do"))await token({grant_type:"refresh_token",refresh_token:cti("sp_rt")});
+  return fetch("https://api.spotify.com/v1/me/player"+cesta,{method,body,headers:{Authorization:"Bearer "+cti("sp_at")}});
+}
+async function stav(){
+  if(!cti("sp_rt"))return;
+  try{
+    const r=await api("");
+    if(r.status===204){hraje=false;$("play").textContent="▶";$("skladba").textContent="Nic nehraje, spusť Spotify";return}
+    if(!r.ok)throw new Error(r.status);
+    const d=await r.json(),p=d.item;if(!p)return;
+    hraje=d.is_playing;$("play").textContent=hraje?"❚❚":"▶";
+    $("skladba").textContent=p.name+(p.artists?" · "+p.artists.map(a=>a.name).join(", "):"");
+    const o=p.album?.images?.at(-1)?.url;
+    if(o){$("obal").src=o;$("obal").hidden=false}
+    $("prubeh").style.width=(100*d.progress_ms/p.duration_ms)+"%";
+  }catch(e){$("skladba").textContent="Spotify chyba: "+e.message}
+}
+async function povel(cesta,method){
+  if(!cti("sp_rt"))return prihlasit();
+  try{
+    let r=await api(cesta,method);
+    if(r.status===404){
+      const z=(await(await api("/devices")).json()).devices;
+      if(!z.length){$("skladba").textContent="Žádné zařízení, otevři Spotify";return}
+      r=await api(cesta+"?device_id="+z[0].id,method);
+    }
+    if(!r.ok)throw new Error(r.status);
+    setTimeout(stav,700);
+  }catch(e){$("skladba").textContent="Spotify chyba: "+e.message}
+}
+$("spot").onclick=prihlasit;
+$("play").onclick=()=>povel(hraje?"/pause":"/play","PUT");
+$("next").onclick=()=>povel("/next","POST");
+$("prev").onclick=()=>povel("/previous","POST");
+(async()=>{
+  const kod=new URLSearchParams(location.search).get("code");
+  if(kod){
+    try{await token({grant_type:"authorization_code",code:kod,redirect_uri:ZPET,code_verifier:cti("sp_ov")})}
+    catch(e){$("skladba").textContent="Spotify chyba: "+e.message}
+    history.replaceState(null,"",ZPET);
+  }
+  stav();setInterval(()=>{if(!document.hidden)stav()},5000);
+})();
+hodiny();pocasi();sport();data();neusinat();setInterval(sport,3e5);
 setInterval(hodiny,1000);setInterval(pocasi,9e5);setInterval(data,3e5);
 </script>
 </body>
